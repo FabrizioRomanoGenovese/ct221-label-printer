@@ -44,6 +44,7 @@
           makeWrapper ${python}/bin/python $out/bin/clabel \
             --add-flags "-m clabel" \
             --set PYTHONPATH $out/share/clabel \
+            --set-default QT_QPA_PLATFORMTHEME gtk3 \
             --prefix XDG_DATA_DIRS : ${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name} \
             --prefix XDG_DATA_DIRS : ${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name} \
             "''${qtWrapperArgs[@]}"
