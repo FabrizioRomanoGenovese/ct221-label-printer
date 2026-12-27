@@ -28,6 +28,8 @@ Unofficial: not made by or affiliated with the printer's manufacturer.
 
 - `preview_label` returns the label as a picture and opens it on your screen.
 - `print_label` prints it. More than 10 labels needs `confirm_many`.
+- `recent_labels` lists the last 50 printed, from the app or an agent, so one
+  can be reprinted with changes. Kept in `~/.local/share/clabel/recent.json`.
 
 It uses the printer, connection mode and darkness saved by the app.
 

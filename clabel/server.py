@@ -12,8 +12,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from PySide6.QtCore import QBuffer, QByteArray, QRect, QSettings, Qt
 from PySide6.QtGui import QGuiApplication, QPainter
 
-from . import __version__, printer, render
-from .data import load_table, placeholders
+from . import __version__, history, printer, render
+from .data import has_counter, load_table, placeholders
 
 MANY = 10
 DOTS = printer.DOTS_PER_MM
@@ -23,7 +23,8 @@ server = MCPServer(
     "clabel", version=__version__,
     instructions="Make and print labels on a CLabel CT221B thermal printer "
     "(black and white only). Call preview_label and look at the picture before "
-    "calling print_label: printing uses up real labels.")
+    "calling print_label: printing uses up real labels. To print something "
+    "again, or a variation of it, call recent_labels first.")
 
 
 class Element(BaseModel):
@@ -129,6 +130,65 @@ def _rows(rows, data_file):
     return rows or [{}]
 
 
+def _source(label, recent, changes, rows, data_file):
+    """The label and rows to use: a new one, or a recent one with new text."""
+    if (label is None) == (recent is None):
+        raise ToolError("Give either label or recent.")
+    if label is not None:
+        if changes:
+            raise ToolError("changes only applies to a recent label.")
+        return _layout(label), _rows(rows, data_file)
+    entry = next((e for e in history.load() if e["id"] == recent), None)
+    if entry is None:
+        raise ToolError(f"No recent label {recent}; call recent_labels.")
+    made = entry["label"]
+    for number, value in (changes or {}).items():
+        if not 1 <= number <= len(made["elements"]):
+            raise ToolError(f"There is no element {number}.")
+        el = made["elements"][number - 1]
+        if el["type"] not in ("text", "qr", "barcode"):
+            raise ToolError(f"Element {number} is a {el['type']}: only text, "
+                            "QR and barcode content can be changed.")
+        el["value"] = value
+    given = rows or data_file
+    return made, _rows(rows, data_file) if given else entry["rows"]
+
+
+def _describe(entry):
+    label, rows = entry["label"], entry["rows"]
+    w, h = label["size"]
+    head = (f"{entry['id']}  printed {entry['printed']}, {w}x{h} mm"
+            f"{' landscape' if label['landscape'] else ''}, "
+            f"copies {entry['copies']}")
+    if rows != [{}]:
+        head += f", {len(rows)} data row(s), first: {rows[0]}"
+    if any(has_counter(e["value"]) for e in label["elements"]):
+        head += f", numbering started at {entry['number']}"
+    lines = [head]
+    for i, el in enumerate(label["elements"], 1):
+        what = el.get("shape", "rect") if el["type"] == "shape" \
+            else "" if el["type"] == "image" else repr(el["value"])
+        box = ", ".join(f"{k}={el[k] / DOTS:g}" for k in "xywh")
+        lines.append(f"  {i}. {el['type']} {what}  [mm: {box}]")
+    return "\n".join(lines)
+
+
+@server.tool()
+def recent_labels(search: str = "", limit: int = 10) -> str:
+    """List recently printed labels, newest first, from the app and from agents.
+
+    To reprint one, pass its id as recent to preview_label and print_label.
+    changes replaces the content of numbered elements, e.g. {"2": "new date"}.
+    search keeps labels whose text or data contains it.
+    """
+    wanted = search.casefold()
+    found = [e for e in history.load() if wanted in " ".join(
+        [el["value"] for el in e["label"]["elements"]]
+        + [v for row in e["rows"] for v in row.values()]).casefold()]
+    return "\n\n".join(map(_describe, found[:max(1, limit)])) \
+        or "No recent labels."
+
+
 def _unfilled(label, rows):
     used = set().union(*(placeholders(e["value"]) for e in label["elements"]))
     return sorted(used - set.intersection(*(set(r) for r in rows)))
@@ -180,15 +240,19 @@ def _show(path):
 
 
 @server.tool(structured_output=False)
-def preview_label(label: Label, rows: list[dict[str, str]] | None = None,
+def preview_label(label: Label | None = None,
+                  recent: str | None = None,
+                  changes: dict[int, str] | None = None,
+                  rows: list[dict[str, str]] | None = None,
                   data_file: str | None = None, preview_row: int = 1,
                   start_number: int = 1, show: bool = True):
     """Render a label without printing it, as it will come out of the printer.
 
+    Give label, or the id of a recent one (changes replaces element content).
     rows or data_file (CSV/.xlsx) give one label per row; preview_row picks
     which one to draw. show also opens the picture on the user's screen.
     """
-    made, rows = _layout(label), _rows(rows, data_file)
+    made, rows = _source(label, recent, changes, rows, data_file)
     if not 1 <= preview_row <= len(rows):
         raise ToolError(f"preview_row must be from 1 to {len(rows)}.")
     image = _as_printed(made, rows[preview_row - 1], start_number)
@@ -211,17 +275,20 @@ def preview_label(label: Label, rows: list[dict[str, str]] | None = None,
 
 
 @server.tool()
-def print_label(label: Label, rows: list[dict[str, str]] | None = None,
+def print_label(label: Label | None = None, recent: str | None = None,
+                changes: dict[int, str] | None = None,
+                rows: list[dict[str, str]] | None = None,
                 data_file: str | None = None, copies: int = 1,
                 start_number: int = 1, density: int | None = None,
                 allow_unfilled: bool = False,
                 confirm_many: bool = False) -> str:
     """Print a label on the real printer. Preview it first with preview_label.
 
+    Give label, or the id of a recent one (changes replaces element content).
     rows or data_file (CSV/.xlsx) print one label per row. density is 1 (light)
     to 15 (dark). More than 10 labels needs confirm_many, after the user agrees.
     """
-    made, rows = _layout(label), _rows(rows, data_file)
+    made, rows = _source(label, recent, changes, rows, data_file)
     if copies < 1:
         raise ToolError("copies must be at least 1.")
     if (names := _unfilled(made, rows)) and not allow_unfilled:
@@ -253,6 +320,9 @@ def print_label(label: Label, rows: list[dict[str, str]] | None = None,
                     sent += n
         except printer.PrinterError as e:
             raise ToolError(f"{e} ({sent} of {total} labels sent.)") from e
+        finally:
+            if sent:
+                history.add(made, rows, copies, start_number)
     return f"Sent {total} label(s) to the printer."
 
 

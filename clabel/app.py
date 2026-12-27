@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QMenu, QMessageBox, QPlainTextEdit, QProgressDialog, QPushButton, QSpinBox,
     QTabWidget, QToolBar, QVBoxLayout, QWidget)
 
-from . import __version__, arrange, printer, render
+from . import __version__, arrange, history, printer, render
 from .canvas import Preview
 from .data import load_table, placeholders
 
@@ -55,7 +55,9 @@ class Window(QMainWindow):
     def __init__(self, settings=None):
         super().__init__()
         self.settings = settings or QSettings("clabel", "clabel")
-        self.label = {"size": list(render.SIZES[0]), "landscape": False,
+        size, landscape = json.loads(self.settings.value(
+            "format", json.dumps([render.SIZES[0], False])))
+        self.label = {"size": list(size), "landscape": landscape,
                       "elements": []}
         self.columns, self.rows = [], []
         self.path = None
@@ -76,6 +78,7 @@ class Window(QMainWindow):
         columns.addWidget(self.preview, 1)
         columns.addLayout(self._right())
         self._menus()
+        self.sync_format()
         self.show_properties()
         self.changed()
         self.resize(1100, 760)
@@ -284,6 +287,8 @@ class Window(QMainWindow):
         return json.dumps(self.label, sort_keys=True)
 
     def changed(self):
+        self.settings.setValue("format", json.dumps(
+            [self.label["size"], self.label["landscape"]]))
         self.preview.update()
         self.settle.start()
         self.update_title()
@@ -724,6 +729,7 @@ class Window(QMainWindow):
         progress.setMinimumDuration(0)
         progress.setValue(0)
         QApplication.processEvents()
+        printed = []  # rows that reached the printer
         try:
             if mode != "usb" and not address:
                 address = printer.find_bluetooth(6)
@@ -738,10 +744,16 @@ class Window(QMainWindow):
                     seconds = render.print_seconds(self.label, copies)
                     send(render.print_job(self.label, row, copies, number,
                                           density), seconds)
+                    if row not in printed:
+                        printed.append(row)
         except printer.PrinterError as e:
             progress.cancel()
             self.warn(str(e))
             return
+        finally:
+            if printed:
+                history.add(self.label, printed, self.copies.value(),
+                            self.first_number())
         progress.setValue(len(jobs))
 
 

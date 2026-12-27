@@ -1,10 +1,11 @@
 import contextlib
+import tempfile
 import unittest
 from unittest import mock
 
 from PySide6.QtWidgets import QApplication
 
-from clabel import printer, render, server
+from clabel import history, printer, render, server
 
 app = QApplication.instance() or QApplication([])
 
@@ -14,6 +15,13 @@ def spec(*elements, **more):
 
 
 class Server(unittest.TestCase):
+    def setUp(self):  # keep tests out of the real history
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        env = mock.patch.dict("os.environ", {"XDG_DATA_HOME": tmp.name})
+        env.start()
+        self.addCleanup(env.stop)
+
     def test_auto_layout_stays_inside_and_apart(self):
         label = server._layout(spec(
             {"type": "shape"}, {"type": "text", "value": "a"},
@@ -50,7 +58,16 @@ class Server(unittest.TestCase):
                 server.print_label(label, copies=11)
             with self.assertRaisesRegex(server.ToolError, "name"):
                 server.print_label(spec({"type": "text", "value": "{name}"}))
-        self.assertEqual(len(sent), 2)
+            self.assertEqual(len(sent), 2)
+
+            [entry] = history.load()
+            self.assertIn("1. text '{#}'", server.recent_labels())
+            server.print_label(recent=entry["id"], changes={1: "new date"})
+            self.assertEqual(len(history.load()), 2)
+            self.assertIn("new date", server.recent_labels(search="NEW"))
+            server.print_label(recent=entry["id"])
+            self.assertEqual(history.load()[0]["id"], entry["id"])
+            self.assertEqual(len(history.load()), 2)
 
 
 if __name__ == "__main__":

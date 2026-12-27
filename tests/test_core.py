@@ -93,6 +93,18 @@ class Features(unittest.TestCase):
         arrange.align(items, "right", QRect(0, 0, 100, 100))
         self.assertEqual([e["x"] for e, _ in items], [90, 90])
 
+    def test_remembers_format(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ini = str(Path(tmp, "s.ini"))
+            w = Window(QSettings(ini, QSettings.IniFormat))
+            w.set_format(size=[40, 30], landscape=True)
+            w.settings.sync()
+            again = Window(QSettings(ini, QSettings.IniFormat))
+            self.assertEqual((again.label["size"], again.label["landscape"]),
+                             ([40, 30], True))
+            self.assertTrue(again.landscape.isChecked())
+            self.assertEqual(again.size_buttons.checkedId(), 2)
+
     def test_window_editing(self):
         with tempfile.TemporaryDirectory() as tmp:
             w = Window(QSettings(str(Path(tmp, "s.ini")), QSettings.IniFormat))
