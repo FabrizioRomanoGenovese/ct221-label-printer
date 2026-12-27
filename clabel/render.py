@@ -10,7 +10,7 @@ from PySide6.QtGui import (QColor, QFont, QFontMetrics, QImage, QImageReader,
                            QPainter, QPainterPath, QPen, QPolygonF, QTransform)
 
 from . import printer
-from .data import fill
+from .data import fill, has_counter
 
 # (width, height) in mm as the roll feeds: width across the head.
 SIZES = [(50, 80), (50, 30), (40, 30), (30, 20)]
@@ -229,6 +229,20 @@ def print_job(label, row=None, copies=1, number=1, density=8):
         image = image.transformed(QTransform().rotate(90))
     return printer.job(bytes(image.constBits()), image.bytesPerLine(),
                        image.width(), image.height(), copies, density)
+
+
+def jobs(label, rows, copies=1, number=1):
+    """One (row, number, copies) per thing to send."""
+    if any(has_counter(e["value"]) for e in label["elements"]):
+        # every printed label gets its own number
+        return [(row, number + i, 1) for i, row in enumerate(
+            row for row in rows for _ in range(copies))]
+    return [(row, number, copies) for row in rows]
+
+
+def print_seconds(label, copies):
+    """Rough time the printer needs, so Bluetooth is not closed too early."""
+    return copies * (label["size"][1] / 50 + 0.7)
 
 
 def ink_bounds(label, el, row=None):

@@ -13,6 +13,7 @@
         openpyxl
         segno
         python-barcode
+        mcp
       ]);
       desktop = pkgs.makeDesktopItem {
         name = "clabel";
@@ -26,7 +27,7 @@
     {
       packages.${system}.default = pkgs.stdenvNoCC.mkDerivation {
         pname = "clabel";
-        version = "0.2.0";
+        version = "0.3.0";
         src = ./.;
         nativeBuildInputs = [ pkgs.qt6.wrapQtAppsHook pkgs.makeWrapper ];
         buildInputs = [ pkgs.qt6.qtbase pkgs.qt6.qtwayland pkgs.qt6.qtsvg ];
@@ -48,8 +49,17 @@
             --prefix XDG_DATA_DIRS : ${pkgs.gtk3}/share/gsettings-schemas/${pkgs.gtk3.name} \
             --prefix XDG_DATA_DIRS : ${pkgs.gsettings-desktop-schemas}/share/gsettings-schemas/${pkgs.gsettings-desktop-schemas.name} \
             "''${qtWrapperArgs[@]}"
+          makeWrapper ${python}/bin/python $out/bin/clabel-mcp \
+            --add-flags "-m clabel.server" \
+            --set PYTHONPATH $out/share/clabel \
+            "''${qtWrapperArgs[@]}"
           cp -r ${desktop}/share/applications $out/share/
         '';
+      };
+
+      apps.${system}.mcp = {
+        type = "app";
+        program = "${self.packages.${system}.default}/bin/clabel-mcp";
       };
 
       devShells.${system}.default = pkgs.mkShell { packages = [ python ]; };

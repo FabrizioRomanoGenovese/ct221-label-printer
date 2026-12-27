@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
 
 from . import __version__, arrange, printer, render
 from .canvas import Preview
-from .data import has_counter, load_table, placeholders
+from .data import load_table, placeholders
 
 SYMBOLS = "★ ♥ ✔ ✘ ⚠ ☠ ♻ ❄ ☀ ☂ ☎ ✉ ✂ ⚡ ☕ ♫ ⚙ ➜ ⬆ ⬇".split()
 TABLES = {".csv", ".tsv", ".xlsx", ".xlsm"}
@@ -691,12 +691,8 @@ class Window(QMainWindow):
             rows = self.rows[self.from_spin.value() - 1:self.to_spin.value()]
         else:
             rows = [self.row()]
-        copies, number = self.copies.value(), self.first_number()
-        if any(has_counter(e["value"]) for e in self.label["elements"]):
-            # every printed label gets its own number
-            return [(row, number + i, 1) for i, row in enumerate(
-                row for row in rows for _ in range(copies))]
-        return [(row, number, copies) for row in rows]
+        return render.jobs(self.label, rows, self.copies.value(),
+                           self.first_number())
 
     def update_print_button(self, *_):
         n = sum(copies for _, _, copies in self.jobs())
@@ -739,7 +735,7 @@ class Window(QMainWindow):
                     QApplication.processEvents()
                     if progress.wasCanceled():
                         break
-                    seconds = copies * (self.label["size"][1] / 50 + 0.7)
+                    seconds = render.print_seconds(self.label, copies)
                     send(render.print_job(self.label, row, copies, number,
                                           density), seconds)
         except printer.PrinterError as e:

@@ -19,6 +19,18 @@ Unofficial: not made by or affiliated with the printer's manufacturer.
 - One label per row from a CSV or `.xlsx` file, with `{column}` in any text
 - `{date}`, `{time}` and `{#}` / `{###}` numbering
 
+## MCP server
+
+`clabel-mcp` lets AI agents preview and print labels.
+
+    nix profile install .
+    claude mcp add --scope user clabel -- clabel-mcp
+
+- `preview_label` returns the label as a picture and opens it on your screen.
+- `print_label` prints it. More than 10 labels needs `confirm_many`.
+
+It uses the printer, connection mode and darkness saved by the app.
+
 ## Printer setup
 
 - **USB:** your user needs to be in the `lp` group.
